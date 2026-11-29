@@ -76,7 +76,9 @@ Bộ luật: vá ảo theo CVE + OWASP CRS đã tinh chỉnh cho Monitor-Hardwar
          - RemoveInBandRuleByID(920350)
    YAML
    done
-   printf 'source: appsec\nlisten_addr: 172.17.0.1:7422\nappsec_config: local/appsec-site-observe\nname: web-appsec\nlabels:\n  type: appsec\n' > /etc/crowdsec/acquis.d/web-appsec.yaml
+   # IP của docker0 — KHÔNG phải lúc nào cũng là 172.17.0.1 (máy đặt "bip"/address pool riêng, ví dụ 10.200.0.1)
+   D0=$(ip -4 -o addr show docker0 | awk '{print $4}' | cut -d/ -f1); echo "docker0: $D0"
+   printf 'source: appsec\nlisten_addr: %s:7422\nappsec_config: local/appsec-site-observe\nname: web-appsec\nlabels:\n  type: appsec\n' "$D0" > /etc/crowdsec/acquis.d/web-appsec.yaml
    # AppSec không mở được cổng thì CẢ CrowdSec dừng (đo trên 1.8.2) — mà docker0
    # chỉ có sau khi Docker chạy. Bắt CrowdSec khởi động SAU Docker:
    mkdir -p /etc/systemd/system/crowdsec.service.d
@@ -84,10 +86,10 @@ Bộ luật: vá ảo theo CVE + OWASP CRS đã tinh chỉnh cho Monitor-Hardwar
    systemctl daemon-reload && systemctl restart crowdsec && cscli bouncers add waf-web -o raw
    ```
    Năm luật CRS bị bỏ/thu hẹp vì bắn nhầm lưu lượng thật (đã đo): 911100 (coi PUT/PATCH/DELETE là sai), 920180 (request kiểm tra của nginx cố ý không mang body), 920350 (vào bằng IP), 932130 trên trường mật khẩu, 931100 trên trường `uri` của Passbolt (URL BMC dạng IP).
-2. Trong `.env`: `CROWDSEC_APPSEC_URL=http://172.17.0.1:7422` và `CROWDSEC_APPSEC_KEY=<khoá vừa tạo>`, rồi `docker compose up -d api web`.
+2. Trong `.env`: `CROWDSEC_APPSEC_URL=http://<IP docker0>:7422` và `CROWDSEC_APPSEC_KEY=<khoá vừa tạo>`. Docker dùng dải khác `172.16.0.0/12` (xem `docker network inspect <dự án>_default`) thì đặt thêm `TRUSTED_PROXY=<dải mạng compose>`: thiếu nó API coi mọi request đến từ IP của nginx — nhật ký truy cập bí mật ghi sai IP, cảnh báo WAF mang IP nginx, và một lần cấm có thể chặn luôn nginx. Rồi `docker compose up -d api web`.
 3. Kiểm:
    - `docker compose logs web | grep crowdsec-appsec` ra `WAF enabled`; `docker compose logs api | grep CrowdSecAppSec` ra `Request bodies are checked`.
-   - `docker compose exec web wget -qO- -T 3 http://172.17.0.1:7422/ ; echo $?` phải trả về NGAY (lỗi 401 là đúng — chưa gửi khoá). Treo tới hết 3 giây là tường lửa máy chủ (ufw) chặn container: `ufw allow from 172.16.0.0/12 to 172.17.0.1 port 7422 proto tcp`. Không sửa thì WAF lặng lẽ cho qua mọi request.
+   - `docker compose exec web wget -qO- -T 3 http://<IP docker0>:7422/ ; echo $?` phải trả về NGAY (lỗi 401 là đúng — chưa gửi khoá). Treo tới hết 3 giây là tường lửa máy chủ (ufw) chặn container: `ufw allow from <dải mạng compose> to <IP docker0> port 7422 proto tcp`. Không sửa thì WAF lặng lẽ cho qua mọi request.
 4. Chạy chế độ theo dõi (request khớp luật vẫn đi qua, chỉ ghi cảnh báo) ít nhất một tuần, xem `cscli alerts list`, rồi chuyển sang chặn:
    ```bash
    sed -i 's|^appsec_config: .*|appsec_config: local/appsec-site-block|' /etc/crowdsec/acquis.d/web-appsec.yaml
