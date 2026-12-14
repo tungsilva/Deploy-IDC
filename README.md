@@ -10,10 +10,13 @@ cd monitor
 cp .env.example .env
 
 # sinh mọi mật khẩu/khoá còn trống
-for k in POSTGRES_PASSWORD REDIS_PASSWORD JWT_SECRET BMC_CREDENTIALS_ENCRYPTION_KEY ADMIN_PASSWORD; do
+for k in POSTGRES_PASSWORD REDIS_PASSWORD JWT_SECRET BMC_CREDENTIALS_ENCRYPTION_KEY MFA_ENCRYPTION_KEY ADMIN_PASSWORD; do
   sed -i "s|^$k=$|$k=$(openssl rand -hex 32)|" .env; done
 
-# sửa trong .env: CORE_EXTERNAL_HOST (IP máy này), CERT_EXTRA_SANS, ADMIN_EMAIL
+# sửa trong .env: CORE_EXTERNAL_HOST (IP máy này), CERT_EXTRA_SANS, ADMIN_EMAIL,
+# WEBHOOK_ALLOWED_HOSTS (nếu gửi cảnh báo qua webhook/Slack — trống = không tạo được webhook),
+# EMAIL_ALLOWED_DOMAINS (miền email nhận cảnh báo/báo cáo — trống = không thêm được người nhận),
+# MANAGEMENT_ALLOWED_CIDRS (dải mạng BMC/ESXi — nên khai)
 nano .env
 
 docker compose up -d
@@ -27,6 +30,7 @@ Lần đầu `up`, compose tự làm hết: kéo image → sinh chứng chỉ TL
 
 **Sao lưu ngay** `.env` và khoá CA: `docker compose run --rm certs cat /ca/ca.key > ca.key.backup`.
 - Mất `BMC_CREDENTIALS_ENCRYPTION_KEY` là mất mọi mật khẩu BMC/ESXi đã lưu.
+- Mất `MFA_ENCRYPTION_KEY` là mọi người phải được admin đặt lại 2FA.
 - Mất khoá CA là phải cài lại mọi agent.
 
 ## Sửa cấu hình
@@ -174,6 +178,7 @@ group thì chạy trên node của group đó.
 | Firewall cho worker node | Chạy `firewall/sync-worker-firewall.sh` bằng root, đặt chạy định kỳ (systemd timer hoặc cron) |
 | Siết `pg_hba` (Postgres chỉ nhận IP worker) | Mặc định Postgres nhận mọi IP có mật khẩu; được che bởi bind address, firewall và mật khẩu ngẫu nhiên |
 | Trình duyệt tin chứng chỉ | CA tự sinh nên trình duyệt sẽ cảnh báo. Nhập `ca.crt` vào máy người dùng, hoặc đặt chứng chỉ thật vào volume `certs` |
+| Chứng chỉ của worker node | `certs` tự sinh `ingest.crt`/`ingest.key` (cùng CA, chỉ mang VIP trong `CERT_EXTRA_SANS`, KHÔNG mang tên Core); node tải cặp này, không còn nhận khoá của Core. Tự đặt chứng chỉ riêng (không có khoá CA) thì phải tự đặt cả `ingest.crt`/`ingest.key` |
 | Đồng bộ giờ (NTP), Docker, mạng ra Internet (Docker Hub, MegaCLI) | Chuẩn bị trên máy host |
 
 ## Cỡ máy

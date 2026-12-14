@@ -45,6 +45,7 @@ x-app-env: &app-env
   # Worker Group) thì `up -d` tạo lại api và chúng nạp chứng chỉ mới mà
   # service certs vừa sinh.
   CERT_EXTRA_SANS: ${CERT_EXTRA_SANS:-}
+  WEB_HOSTNAMES: ${WEB_HOSTNAMES:-}
   API_PORT: "3000"
   WORKER_HEALTH_PORT: "3001"
 
@@ -131,10 +132,31 @@ services:
     environment:
       CORE_EXTERNAL_HOST: ${CORE_EXTERNAL_HOST:?Đặt CORE_EXTERNAL_HOST trong .env}
       CERT_EXTRA_SANS: ${CERT_EXTRA_SANS:-}
+      WEB_HOSTNAMES: ${WEB_HOSTNAMES:-}
     volumes:
       - certs:/certs
       - certs_ca:/ca
     restart: "no"
+
+  # Ký chứng chỉ TLS RIÊNG cho từng worker node (chỉ mang VIP/ingest của nhóm
+  # node đó) — thay cho một cặp ingest.* dùng chung mọi nhóm. Cùng service
+  # certs là hai chỗ duy nhất thấy khoá CA; api gửi CSR qua volume certs_issue
+  # và KHÔNG giữ khoá CA. Không mạng, không cổng. Tự từ chối tên của Core.
+  cert-signer:
+    image: ${MH_REGISTRY:?Đặt MH_REGISTRY trong .env}monitor-hardware-api:${MH_VERSION:-latest}
+    logging: *logging
+    command: ["mh-cert-signer"]
+    network_mode: none
+    environment:
+      CORE_EXTERNAL_HOST: ${CORE_EXTERNAL_HOST:?Đặt CORE_EXTERNAL_HOST trong .env}
+      WEB_HOSTNAMES: ${WEB_HOSTNAMES:-}
+      NODE_CERT_DAYS: ${NODE_CERT_DAYS:-397}
+    volumes:
+      - certs_ca:/ca:ro
+      - certs_issue:/issue
+    depends_on:
+      certs: { condition: service_completed_successfully }
+    restart: unless-stopped
 
   # Dựng/nâng lược đồ CSDL; tạo tài khoản quản trị đầu tiên từ ADMIN_EMAIL/
   # ADMIN_PASSWORD (chỉ tạo, không bao giờ đặt lại mật khẩu đã có).
@@ -168,6 +190,8 @@ services:
       TLS_CERT_PATH: /certs/server.crt
       TLS_KEY_PATH: /certs/server.key
       TLS_CA_PATH: /certs/ca.crt
+      # Hàng chờ ký chứng chỉ riêng của worker node (service cert-signer).
+      NODE_CERT_ISSUE_DIR: /issue
       # WAF cho BODY của request ghi (POST/PUT/PATCH/DELETE) — cùng AppSec và
       # cùng khoá với service web. nginx không gửi được body sang AppSec, nên
       # API tự gửi. Để trống = tắt.
@@ -178,6 +202,7 @@ services:
       - "${API_BIND_ADDRESS:-0.0.0.0}:${API_PUBLISHED_PORT:-3000}:3000"
     volumes:
       - certs:/certs:ro
+      - certs_issue:/issue
       - agent_tools_data:/data/agent-tools
       - worker_runtime_data:/data/worker-runtime
     depends_on:
@@ -238,6 +263,7 @@ services:
       # Như ở api: đổi SAN thì web được tạo lại và nạp chứng chỉ mới.
       CORE_EXTERNAL_HOST: ${CORE_EXTERNAL_HOST:?Đặt CORE_EXTERNAL_HOST trong .env}
       CERT_EXTRA_SANS: ${CERT_EXTRA_SANS:-}
+      WEB_HOSTNAMES: ${WEB_HOSTNAMES:-}
       # WAF (CrowdSec AppSec trên máy chủ). Để trống = tắt. Ví dụ
       # CROWDSEC_APPSEC_URL=http://172.17.0.1:7422 + khoá bouncer.
       CROWDSEC_APPSEC_URL: ${CROWDSEC_APPSEC_URL:-}
@@ -256,7 +282,8 @@ volumes:
   postgres_data:
   redis_data:
   certs:          # server.crt, server.key, ca.crt — api và web đọc
-  certs_ca:       # khoá CA — CHỈ service certs đọc. Sao lưu nó: mất là phải cài lại mọi agent.
+  certs_ca:       # khoá CA — CHỈ service certs (và cert-signer, chỉ đọc). Sao lưu nó: mất là phải cài lại mọi agent.
+  certs_issue:    # hàng chờ CSR/chứng chỉ giữa api và cert-signer (không có khoá riêng nào)
   agent_tools_data:
   ml_models_data:
   worker_runtime_data:
