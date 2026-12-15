@@ -123,6 +123,12 @@ Sau khi lên 2026.12.14.x ít nhất 1 ngày: `./update-env.sh --enforce-ip-bind
 
 Compose kéo image bản mới, migrate, rồi chỉ tạo lại các service ứng dụng; postgres và redis giữ nguyên. Worker node tự lên bản mới trong khoảng 2 phút.
 
+Từ 2026.12.15.2, api tự siết quyền của worker node có nhóm ngay khi khởi động. Không cần làm gì thêm.
+- Postgres: chỉ ghi dữ liệu đo, chỉ đọc cấu hình, không chạm bảng người dùng/kênh nhận/phân quyền.
+- Redis: chỉ hàng đợi của nhóm mình, không PSYNC/MONITOR.
+
+Kiểm tra: `docker compose logs api | grep "quyền CSDL tối thiểu"`. Nếu một node báo lỗi `permission denied`, gửi dòng đó để bổ sung quyền.
+
 Riêng khi `docker-compose.yml` mới đổi image postgres (vd. 2026.11.28.4: `timescaledb:2.29.3-pg16` — PostgreSQL 16.16, vá CVE): `up -d` tạo lại postgres (mất kết nối CSDL ~10–30 giây, dữ liệu giữ nguyên trong volume), rồi `migrate` tự chạy `ALTER EXTENSION timescaledb UPDATE`. Luôn chạy dòng `pg_dump` ở trên trước. Kiểm sau nâng cấp: `docker compose exec postgres psql -U monitor -d monitor_hardware -Atc "show server_version; select extversion from pg_extension where extname='timescaledb'"`.
 
 Quay về bản cũ: đặt lại `MH_VERSION` cũ rồi `docker compose up -d`. Migrate chỉ thêm bảng/cột, nên bản cũ vẫn chạy được trên CSDL đã nâng.
