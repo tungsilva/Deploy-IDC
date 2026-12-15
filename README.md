@@ -106,12 +106,20 @@ Hỏng thì cho qua: AppSec chết, chậm (nginx 2 giây, API 1,5 giây) hay kh
 
 ```bash
 docker compose exec postgres sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > backup-$(date +%F).dump
-git pull                                                          # docker-compose.yml mới, nếu có
-sed -i "s/^MH_VERSION=.*/$(grep '^MH_VERSION=' .env.example)/" .env   # lấy số bản mới nhất
+git pull                     # docker-compose.yml, .env.example, update-env.sh mới
+./update-env.sh              # sửa .env: phiên bản mới + các dòng còn thiếu (hỏi từng mục)
 docker compose up -d
 ```
 
-Hoặc ghim một bản cụ thể: `sed -i 's/^MH_VERSION=.*/MH_VERSION=2026.11.05.1/' .env`.
+`update-env.sh` (chạy trước `up -d`, khi postgres còn chạy):
+- đặt `MH_VERSION` = bản trong `.env.example` (hoặc `--version 2026.11.05.1` để ghim bản khác);
+- sinh `MFA_ENCRYPTION_KEY` nếu còn trống;
+- gợi ý `WEB_HOSTNAMES`, VIP còn thiếu trong `CERT_EXTRA_SANS`, `WEBHOOK_ALLOWED_HOSTS`, `EMAIL_ALLOWED_DOMAINS`, `TELEGRAM_ALLOWED_CHATS`, `MANAGEMENT_ALLOWED_CIDRS` **từ dữ liệu đang chạy** (đích cảnh báo đang bật, IP BMC/ESXi đã lưu). Nhờ vậy bật danh sách cho phép mà không tắt nhầm đích nào;
+- hỏi `AUDIT_SYSLOG_TARGET` (Enter = bỏ qua).
+
+Enter = nhận gợi ý, `-` = để trống. `--dry-run` chỉ in thay đổi; `--yes` nhận hết gợi ý. Script chỉ đọc CSDL, sao lưu `.env` thành `.env.bak-<giờ>` trước khi ghi, không in khoá. Sau đó sao lưu `.env` ra nơi an toàn.
+
+Sau khi lên 2026.12.14.x ít nhất 1 ngày: `./update-env.sh --enforce-ip-binding && docker compose up -d api`. Script tự kiểm sổ 7 ngày gần nhất (dòng "Worker node token used from an unexpected address" trên trang Audit log); còn lượt gọi từ IP lạ, hoặc bản mới chạy chưa đủ 24 giờ, thì không bật.
 
 Compose kéo image bản mới, migrate, rồi chỉ tạo lại các service ứng dụng; postgres và redis giữ nguyên. Worker node tự lên bản mới trong khoảng 2 phút.
 
