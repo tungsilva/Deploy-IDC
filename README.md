@@ -24,7 +24,11 @@ docker compose up -d
 
 Image để public trên Docker Hub (`tungsilva10/monitor-hardware-*`), nên không cần `docker login`.
 
-Mở `https://<CORE_EXTERNAL_HOST>:8443/`. Đăng nhập bằng `ADMIN_EMAIL` và `ADMIN_PASSWORD` trong `.env`.
+Mở `https://<CORE_EXTERNAL_HOST>:8443/`. Đăng nhập bằng `ADMIN_EMAIL` và `ADMIN_PASSWORD` trong `.env`, rồi nhập mã thiết lập 2FA (hạn 72 giờ) in ở bước migrate:
+
+```bash
+docker compose logs migrate | grep "setup code"
+```
 
 Lần đầu `up`, compose tự làm hết: kéo image → sinh chứng chỉ TLS (`certs`) → dựng CSDL và tạo tài khoản quản trị (`migrate`) → phát runtime cho worker node (`runtime`) → chạy api, worker, ml, web.
 
@@ -130,6 +134,23 @@ Từ 2026.12.15.2, api tự siết quyền của worker node có nhóm ngay khi 
 Kiểm tra: `docker compose logs api | grep "quyền CSDL tối thiểu"`. Nếu một node báo lỗi `permission denied`, gửi dòng đó để bổ sung quyền.
 
 Riêng khi `docker-compose.yml` mới đổi image postgres (vd. 2026.11.28.4: `timescaledb:2.29.3-pg16` — PostgreSQL 16.16, vá CVE): `up -d` tạo lại postgres (mất kết nối CSDL ~10–30 giây, dữ liệu giữ nguyên trong volume), rồi `migrate` tự chạy `ALTER EXTENSION timescaledb UPDATE`. Luôn chạy dòng `pg_dump` ở trên trước. Kiểm sau nâng cấp: `docker compose exec postgres psql -U monitor -d monitor_hardware -Atc "show server_version; select extversion from pg_extension where extname='timescaledb'"`.
+
+### Lên 2026.12.29.x: 2FA bắt buộc cho mọi tài khoản
+
+Từ bản này không ai đăng nhập được bằng mật khẩu suông, kể cả tài khoản từng tắt 2FA.
+- **Trước khi nâng cấp:** đảm bảo ít nhất một admin đã bật 2FA.
+- **Sau khi nâng cấp:** ai chưa có 2FA phải nhận mã thiết lập từ admin: Users → tài khoản đó → **Issue setup code**. Mã chỉ hiện một lần, hạn 72 giờ. Người dùng nhập mã này ở trang đăng nhập rồi quét QR.
+- **Không còn admin nào vào được:** cấp mã ngay trên máy Core (không đổi mật khẩu, đăng xuất mọi phiên của tài khoản đó, ghi vào Secret access log):
+
+  ```bash
+  docker compose run --rm migrate node dist/apps/migrate/main.js --mfa-setup-code admin@example.com
+  ```
+
+Cũng trong bản này:
+- Mọi thao tác ghi trên web (kể cả lần bị từ chối 403) đều vào Secret access log.
+- Viewer không còn đọc được danh mục IDC/tầng/tủ, luật cảnh báo, Forecast.
+- Agent Linux 2.2.18 kiểm chữ ký công cụ (HDSentinel/StorCLI/…) do Core ký. Agent cũ vẫn chạy, nhưng chỉ kiểm chữ ký sau khi cài lại.
+- Tuỳ chọn `AGENT_INSTALL_ALLOWED_CIDRS` (trống = như cũ): giới hạn dải IP tải được script cài agent.
 
 Quay về bản cũ: đặt lại `MH_VERSION` cũ rồi `docker compose up -d`. Migrate chỉ thêm bảng/cột, nên bản cũ vẫn chạy được trên CSDL đã nâng.
 
