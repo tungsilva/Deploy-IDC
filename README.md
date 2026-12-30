@@ -135,6 +135,10 @@ Kiểm tra: `docker compose logs api | grep "quyền CSDL tối thiểu"`. Nếu
 
 Riêng khi `docker-compose.yml` mới đổi image postgres (vd. 2026.11.28.4: `timescaledb:2.29.3-pg16` — PostgreSQL 16.16, vá CVE): `up -d` tạo lại postgres (mất kết nối CSDL ~10–30 giây, dữ liệu giữ nguyên trong volume), rồi `migrate` tự chạy `ALTER EXTENSION timescaledb UPDATE`. Luôn chạy dòng `pg_dump` ở trên trước. Kiểm sau nâng cấp: `docker compose exec postgres psql -U monitor -d monitor_hardware -Atc "show server_version; select extversion from pg_extension where extname='timescaledb'"`.
 
+### Lên 2026.12.30.x: agent FreeBSD 1.0.3
+
+Chỉ đổi agent FreeBSD: máy không ra Internet (pkg không cài được smartmontools) vẫn có model/serial của mọi ổ và SMART của ổ NVMe; ổ trong pool ZFS ghi bằng nhãn (`gpt/…`, `diskid/…`) nay ghép đúng ổ. Ổ SATA/SAS vẫn cần smartmontools mới có SMART. Máy FreeBSD phải **cài lại agent** (lệnh cài ở tab *Overview*) mới lên 1.0.3. Linux/Windows không đổi.
+
 ### Lên 2026.12.29.x: 2FA bắt buộc cho mọi tài khoản
 
 Từ bản này không ai đăng nhập được bằng mật khẩu suông, kể cả tài khoản từng tắt 2FA.
@@ -158,7 +162,7 @@ Quay về bản cũ: đặt lại `MH_VERSION` cũ rồi `docker compose up -d`.
 
 ## Agent, ESXi, worker node
 
-- **Agent**: mở máy chủ → tab *Overview* → chạy lệnh cài trên máy đó. Hỗ trợ Linux có Python 3.5+ (Ubuntu 16.04→24.04, CentOS/Rocky/Alma 7–9) và Windows Server 2016+.
+- **Agent**: mở máy chủ → tab *Overview* → chạy lệnh cài trên máy đó. Hỗ trợ Linux có Python 3.5+ (Ubuntu 16.04→24.04, Debian 11–13, CentOS/Rocky/Alma 7–9), Windows Server 2016+ và FreeBSD (đã thử 14.5; cần python3 — máy không ra Internet thì phải có sẵn hoặc có mirror pkg nội bộ).
 - **VMware ESXi**: không cài gì lên host. Dùng thẻ *VMware ESXi (vSphere API)* ở tab *Overview*.
 - **Worker node** ở site khác:
   1. Trong `.env`, đặt `POSTGRES_BIND_ADDRESS` và `REDIS_BIND_ADDRESS` bằng IP mạng riêng của máy này, rồi `docker compose up -d`. Postgres và Redis khởi động lại vài giây.
