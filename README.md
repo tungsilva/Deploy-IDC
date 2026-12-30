@@ -135,9 +135,11 @@ Kiểm tra: `docker compose logs api | grep "quyền CSDL tối thiểu"`. Nếu
 
 Riêng khi `docker-compose.yml` mới đổi image postgres (vd. 2026.11.28.4: `timescaledb:2.29.3-pg16` — PostgreSQL 16.16, vá CVE): `up -d` tạo lại postgres (mất kết nối CSDL ~10–30 giây, dữ liệu giữ nguyên trong volume), rồi `migrate` tự chạy `ALTER EXTENSION timescaledb UPDATE`. Luôn chạy dòng `pg_dump` ở trên trước. Kiểm sau nâng cấp: `docker compose exec postgres psql -U monitor -d monitor_hardware -Atc "show server_version; select extversion from pg_extension where extname='timescaledb'"`.
 
-### Lên 2026.12.30.x: agent FreeBSD 1.0.3
+### Lên 2026.12.30.x: agent FreeBSD 1.0.3, bỏ giới hạn xem bí mật
 
-Chỉ đổi agent FreeBSD: máy không ra Internet (pkg không cài được smartmontools) vẫn có model/serial của mọi ổ và SMART của ổ NVMe; ổ trong pool ZFS ghi bằng nhãn (`gpt/…`, `diskid/…`) nay ghép đúng ổ. Ổ SATA/SAS vẫn cần smartmontools mới có SMART. Máy FreeBSD phải **cài lại agent** (lệnh cài ở tab *Overview*) mới lên 1.0.3. Linux/Windows không đổi.
+- **2026.12.30.2:** lấy lệnh cài agent, xem mật khẩu BMC / token agent / mở console không còn giới hạn 30 máy mỗi giờ và không còn tin "Many BMC credentials viewed". Vẫn hỏi mật khẩu + 2FA mỗi lần xem và vẫn ghi Secret access log. Muốn bật lại: thêm `SECRET_REVEAL_MAX_SERVERS_PER_HOUR=30` và `SECRET_REVEAL_NOTIFY_SERVERS=10` vào `.env` rồi `docker compose up -d`.
+
+Agent FreeBSD: máy không ra Internet (pkg không cài được smartmontools) vẫn có model/serial của mọi ổ và SMART của ổ NVMe; ổ trong pool ZFS ghi bằng nhãn (`gpt/…`, `diskid/…`) nay ghép đúng ổ. Ổ SATA/SAS vẫn cần smartmontools mới có SMART. Máy FreeBSD phải **cài lại agent** (lệnh cài ở tab *Overview*) mới lên 1.0.3. Linux/Windows không đổi.
 
 ### Lên 2026.12.29.x: 2FA bắt buộc cho mọi tài khoản
 
